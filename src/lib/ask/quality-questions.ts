@@ -39,6 +39,14 @@ export const QUESTIONS: QualityQuestion[] = [
   { id: 'mystra-portfolio', q: "Mystra's portfolio", topic: 'realms', needs: ['books'], direct: 'magic' },
   { id: 'god-of-thieves', q: 'god of thieves', topic: 'realms', needs: ['books'], direct: '\\bmask\\b' },
   { id: 'cormyr-ruler', q: 'who rules Cormyr', topic: 'realms', needs: ['wiki'], direct: 'obarskyr' },
+  // the Realms Lore books (Calimport, Elves of Evermeet) answer ahead of the wiki
+  { id: 'lore-calimport-ruler', q: 'who rules Calimport', topic: 'realms', needs: ['books'], direct: 'pesarkhal' },
+  { id: 'lore-calimport-population', q: 'what is the population of Calimport', topic: 'realms', needs: ['books'], direct: '212,000' },
+  { id: 'lore-calimport-people', q: 'how many people live in Calimport', topic: 'realms', needs: ['books'], direct: '212,000' },
+  { id: 'lore-evermeet-ruler', q: 'who rules Evermeet', topic: 'realms', needs: ['books'], direct: 'amlaruil' },
+  { id: 'lore-evermeet-queen', q: 'who is the queen of Evermeet', topic: 'realms', needs: ['books'], direct: 'amlaruil' },
+  { id: 'lore-leuthilspar-where', q: 'where is Leuthilspar', topic: 'realms', needs: ['books'], direct: 'ardulith|east coast' },
+  { id: 'lore-calimport-wards', q: 'what are the wards of Calimport', topic: 'realms', needs: ['books'], sources: ['The Wards'] },
 
   // ---------------------------------------------------------------- list answers
   { id: 'cleric-3', q: 'level 3 cleric spells', topic: 'spell', list: { include: ['Prayer', 'Searing Light', 'Dispel Magic'], exclude: ['Fireball'] } },

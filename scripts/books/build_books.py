@@ -258,15 +258,21 @@ def fix_drop_caps(stream, vocab):
             fixed += 1
             continue
         prev = next((x for x in reversed(stream[:i]) if x['t'] != 'p' or x['text']), None)
-        m = re.match(r'([a-z]+)\b', e['text'])
-        if not m or prev is None or prev['t'] != 'h' or m.group(1) in vocab:
+        m = re.match(r'([a-z]{2,})\b', e['text'])  # not “n the surface”: On or In?
+        if not m or prev is None or prev['t'] != 'h':
             continue
-        cands = [c for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' if (c + m.group(1)).lower() in vocab]
-        if cands:
-            c = max(cands, key=lambda c: counts[(c + m.group(1)).lower()])
-            e['text'] = c + e['text']
-            e['html'] = re.sub(r'^((?:<[bi]>)*)', lambda h: h.group(1) + c, e['html'], count=1)
-            fixed += 1
+        w = m.group(1)
+        cands = [c for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' if (c + w).lower() in vocab or counts[(c + w).lower()]]
+        if not cands:
+            continue
+        c = max(cands, key=lambda c: (counts[(c + w).lower()], (c + w).lower() in vocab))
+        # a known word stays unless the lettered one is far more common in this book (“he” → The;
+        # “and quills…”, a paragraph running on after a heading, stays)
+        if w in vocab and counts[(c + w).lower()] < 3 * max(counts[w], 1):
+            continue
+        e['text'] = c + e['text']
+        e['html'] = re.sub(r'^((?:<[bi]>)*)', lambda h: h.group(1) + c, e['html'], count=1)
+        fixed += 1
     return fixed
 
 

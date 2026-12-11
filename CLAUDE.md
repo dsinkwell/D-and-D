@@ -56,6 +56,20 @@ The user declared this the 1.0 version. If you are resuming, start here. The bra
 
 Plan and the user's decisions: **`docs/ROADMAP-2.0.md`**. Step 2b (table extraction) is done on `v2`. Work happens on branch **`v2`** (no workflow builds it). Ask the user before merging into `main` (deploys the website and builds a TestFlight app) or triggering any build/deploy. Doc-only commits to `main` use `[skip ci]`.
 
+**11 Dec: Realms Lore books (branch `claude/exciting-rubin-z9iezq`, not merged).** Two 2nd-edition city books from the user's Drive were added on a new "Realms Lore" shelf: **Calimport** (`cal`, 181 sections) and **Elves of Evermeet** (`eoe`, 162 sections). (The user had named City of Splendors, but uploaded Calimport; City of Splendors can be added the same way if they upload it.) **The user's rule: where the books and the wiki differ, the books win.** So:
+- wiki articles on a subject the books cover open with a "From your books" card (`LoreCard` in WikiViews.tsx);
+- Search lists "Your Realms books" ahead of the wiki;
+- Ask: lore one-line answers win over the wiki's info box, which is shown under it as lower priority (`Direct.alt`); lore passages rank ahead of wiki passages (`preferLore`); written answers are told to prefer the book;
+- lore book pages link to the wiki article, marked as lower priority.
+
+The code is in `src/lib/lore.ts` (`BOOK_SUBJECTS` maps each book to its subject and intro section; `loreAnswer` works from ruler sections, attribute sections and scored sentences). Lore entries are all kind `rule`; their 2e stats stay as text and never enter the 3.5 catalog. Pack **20261211T1755** = the previous pack (20261128T0433, in git history) + these two books, built with `build_books.py --only cal,eoe --add-to data-build/books-prev.db`. That mode appends books to an unpacked pack without re-extracting the other 27; it needs those books' PDFs only for the new ones. Per-book extraction flags (off for every other book):
+- `CP437_TEXT` (mojibake from old PDFs);
+- `HEADING_FONTS` (EoE's headings use a generic font);
+- `SPLIT_COLUMNS` (blocks holding both columns' lines);
+- `fix_drop_caps` (lore books; uses the vocabulary).
+
+Ask quality: 128/129, with 7 new `lore-*` questions; the one failure is the known arachne question.
+
 ## Architecture (current)
 
 - **Realms tools** (`#/tools`, `src/views/ToolsViews.tsx`): Calendar of Harptos (`src/lib/harptos.ts`; FRCS Table 3–1, Shieldmeet in years divisible by four, equinoxes FRCS, solstices wiki; year names FRCS 1372–1380 else the wiki's "1372 DR" article; the campaign date `rc.harptos`, iCloud-synced) and travel time (`src/lib/travel.ts`; PHB Tables 9–3/9–5/9–6, the distance is the user's). Recently viewed (`rc.history`) is iCloud-synced too.

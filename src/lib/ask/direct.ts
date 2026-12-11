@@ -257,6 +257,8 @@ function parse(q: string): Parsed | null {
   if ((m = s.match(/^how much (?:does|is|do|are) (.+?)(?: cost| worth)?$/))) return { attr: 'price', entity: m[1] };
   if ((m = s.match(/^(?:who|what) rules (?:over )?(.+)$/))) return { attr: 'ruler', entity: m[1] };
   if ((m = s.match(/^who (?:is|are) the (?:ruler|rulers|leader|leaders|king|queen|monarch) of (.+)$/))) return { attr: 'ruler', entity: m[1] };
+  if ((m = s.match(/^how many (?:people|persons|folk|souls|inhabitants|citizens) (?:live|dwell|reside) in (.+)$/))) return { attr: 'population', entity: m[1] };
+  if ((m = s.match(/^how (?:big|large|populous) is (?:the (?:city|town|population) of )?(.+)$/))) return { attr: 'population', entity: m[1] };
   if ((m = s.match(/^where (?:does|did|do) (.+?) (?:live|reside|dwell)$/))) return { attr: 'home', entity: m[1] };
   if ((m = s.match(/^where is (.+)$/))) return { attr: 'location', entity: m[1] };
   if ((m = s.match(/^what (?:spell )?level is (.+?)(?: for (?:an? |the )?(.+?))?$/))) return { attr: 'level', entity: m[1], extra: m[2] };

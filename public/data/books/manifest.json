@@ -1,33 +1,33 @@
 {
   "name": "books",
-  "version": "20261128T0433",
-  "built": "2026-11-28T04:34:00.082Z",
-  "dbBytes": 50540544,
-  "sha256": "c63ca6edae705dcf36f40f545b8373fb5cfc927897617fe7312469e7ea673aac",
+  "version": "20261211T1755",
+  "built": "2026-12-11T17:55:07.148Z",
+  "dbBytes": 51666944,
+  "sha256": "1e9e8d3459c7d7a83dfffb0c643c160f2eabfc43e83193d447017a9d86275b38",
   "parts": [
     {
       "file": "part-000.bin",
-      "bytes": 12211327
+      "bytes": 12410394
     },
     {
       "file": "part-001.bin",
-      "bytes": 9170191
+      "bytes": 9061393
     },
     {
       "file": "part-002.bin",
-      "bytes": 10010310
+      "bytes": 9999172
     },
     {
       "file": "part-003.bin",
-      "bytes": 125314
+      "bytes": 803485
     }
   ],
-  "bookCount": 27,
+  "bookCount": 29,
   "encryption": {
     "kdf": "PBKDF2-SHA256",
     "iterations": 600000,
-    "salt": "jDHQ6kLTZCewtys0XUgZnA==",
-    "check": "fSWu7vX1+QjskFwv2Yn11JgbkMhgWOEjOPtC/E95eXGW7dHl0jfg1AiXx+0MvM9+v5DMMZ0="
+    "salt": "gnwTG9WDLnS3UmiKnWnCpQ==",
+    "check": "t8vrChjejMdb6+zHL83CN977fyr8601zk+4ifTVhkPmXLkK+CPqR+LsvktXUluzmhxcS7tM="
   },
-  "downloadBytes": 31517142
+  "downloadBytes": 32274444
 }
