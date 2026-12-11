@@ -56,7 +56,7 @@ The user declared this the 1.0 version. If you are resuming, start here. The bra
 
 Plan and the user's decisions: **`docs/ROADMAP-2.0.md`**. Step 2b (table extraction) is done on `v2`. Work happens on branch **`v2`** (no workflow builds it). Ask the user before merging into `main` (deploys the website and builds a TestFlight app) or triggering any build/deploy. Doc-only commits to `main` use `[skip ci]`.
 
-**11 Dec: Realms Lore books (branch `claude/exciting-rubin-z9iezq`, not merged).** Two 2nd-edition city books from the user's Drive were added on a new "Realms Lore" shelf: **Calimport** (`cal`, 181 sections) and **Elves of Evermeet** (`eoe`, 162 sections). (The user had named City of Splendors, but uploaded Calimport; City of Splendors can be added the same way if they upload it.) **The user's rule: where the books and the wiki differ, the books win.** So:
+**11 Dec: Realms Lore books — seventh merge into `main` (the user's OK) → website run 32 and TestFlight build 28 (both succeeded).** Two 2nd-edition city books from the user's Drive were added on a new "Realms Lore" shelf: **Calimport** (`cal`, 181 sections) and **Elves of Evermeet** (`eoe`, 162 sections). (The user had named City of Splendors, but uploaded Calimport; City of Splendors can be added the same way if they upload it.) **The user's rule: where the books and the wiki differ, the books win.** So:
 - wiki articles on a subject the books cover open with a "From your books" card (`LoreCard` in WikiViews.tsx);
 - Search lists "Your Realms books" ahead of the wiki;
 - Ask: lore one-line answers win over the wiki's info box, which is shown under it as lower priority (`Direct.alt`); lore passages rank ahead of wiki passages (`preferLore`); written answers are told to prefer the book;
