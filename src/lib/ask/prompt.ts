@@ -23,6 +23,7 @@ export const INSTRUCTIONS = [
   'Write 2 to 4 plain sentences. Cite the source you used in brackets, like [PHB p. 57].',
   'If the sources do not answer the question, say so instead of guessing.',
   'Sources marked House rule or Homebrew are the group’s own rules: they override the printed rules.',
+  'Sources cited by book and page take priority over the Realms Wiki: where they disagree, give the book’s answer.',
 ].join(' ');
 
 export interface BuiltPrompt {
@@ -163,6 +164,8 @@ export async function promptFrom(q: string, direct: Direct | null, passages: Pas
       if (rows[0]?.summary) text = rows[0].summary.slice(0, excerpt);
     }
     lines.push(`[${direct.source}] ${direct.title}: ${text}`);
+    // the lore books answered; the wiki's differing answer goes second, marked as outranked
+    if (direct.alt) lines.push(`[${direct.alt.source}] ${direct.alt.title} (the book above takes priority): ${textOf(direct.alt.html)}`);
   }
   // the group's house rules / homebrew named in the question come first
   const brew = await homebrewIn(q).catch(() => []);

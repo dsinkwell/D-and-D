@@ -204,6 +204,16 @@ export default function AskView({ route }: { route: Route }) {
               </span>
             </a>
           )}
+          {ans.direct?.alt && (
+            // the lore books answered; the wiki's answer is a second opinion (it often describes a later era)
+            <a className="ask-direct ask-direct-alt" href={ans.direct.alt.href}>
+              <span className="ask-alt-label">The Realms Wiki says (your books take priority):</span>
+              <p dangerouslySetInnerHTML={{ __html: ans.direct.alt.html }} />
+              <span className="ask-src">
+                {ans.direct.alt.title} · {ans.direct.alt.source}
+              </span>
+            </a>
+          )}
 
           {ans.list && (
             <section className="ask-list">
@@ -244,7 +254,8 @@ export default function AskView({ route }: { route: Route }) {
                     <div className="ask-passage-head">
                       <span className="ask-title">{p.title}</span>
                       <span className="ask-meta">
-                        {[kindLabel(p.kind), p.label].filter(Boolean).join(' · ')}
+                        {p.lore && <span className="lore-flag">Your Realms book · </span>}
+                        {[p.lore ? '' : kindLabel(p.kind), p.label].filter(Boolean).join(' · ')}
                       </span>
                     </div>
                     <p className="ask-excerpt" dangerouslySetInnerHTML={{ __html: h.excerpt }} />

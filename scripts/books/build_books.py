@@ -1,21 +1,38 @@
 """Build the encrypted built-in books database from the group's own rulebook PDFs.
 
     BOOKS_PASSPHRASE='…' python3 scripts/books/build_books.py BOOKS_DIR [--only phb,frcs] [--no-pack]
+    BOOKS_PASSPHRASE='…' python3 scripts/books/build_books.py BOOKS_DIR --only cal,eoe --add-to data-build/books-prev.db
 
 BOOKS_DIR holds the PDFs (named as in BOOKS below) and an ocr/ folder with OCR caches
 for scanned books (made by ocr_pages.py). The PDFs and the unencrypted database never
 leave data-build/ — only the encrypted parts in public/data/books/ are published.
+
+--add-to BASE_DB adds the --only books to an existing database (the committed pack, unpacked
+as in compare.py's docstring) instead of rebuilding every book: only the new PDFs are needed.
+A book already in BASE_DB with the same id is replaced.
+
+Books on the LORE shelf (2nd-edition Realms sourcebooks: Calimport, Elves of Evermeet)
+are lore, not rules: their sections stay plain sections (no spell/monster/item kinds, so 2nd-edition
+stat blocks never enter the 3.5 catalog), and the app shows them ahead of the Realms Wiki on the
+same subject (src/lib/lore.ts).
 """
 import json, os, re, sqlite3, subprocess, sys, time, zlib, html as htmllib, collections
 
 sys.path.insert(0, os.path.dirname(__file__))
-from extract import extract, set_vocabulary  # noqa: E402
+from extract import extract, set_vocabulary, set_text_fix, set_heading_fonts, set_split_columns, cp437_as_cp1252  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 BUILD = os.path.join(ROOT, 'data-build')
 OUT_DB = os.path.join(BUILD, 'books.db')
 
 C, FR, SUP = 'Core Rules', 'Forgotten Realms', 'Supplements'
+LORE = 'Realms Lore'  # the app keys on this shelf name (src/lib/lore.ts)
+# books whose PDF text layer is Windows-1252 read as code page 437 (extract.cp437_as_cp1252)
+CP437_TEXT = {'cal', 'eoe'}
+# headings set in a generically named font at body size (extract.set_heading_fonts)
+HEADING_FONTS = {'eoe': ('MSTT31c44a',)}
+# text blocks that hold both columns' lines, taking turns (extract.set_split_columns)
+SPLIT_COLUMNS = {'cal', 'eoe'}
 BOOKS = [
     # id, file, title, short, shelf, edition
     ('phb', 'Players-Handbook.pdf', "Player's Handbook", 'PHB', C, '3.5'),
@@ -45,6 +62,8 @@ BOOKS = [
     ('drac', 'Draconomicon.pdf', 'Draconomicon', 'Drac', SUP, '3.5'),
     ('mop', 'Manual-of-the-Planes.pdf', 'Manual of the Planes', 'MotP', SUP, '3.0'),
     ('elh', 'Epic-Level-Handbook.pdf', 'Epic Level Handbook', 'ELH', SUP, '3.0'),
+    ('cal', 'Calimport.pdf', 'Calimport', 'Calim', LORE, '2e'),
+    ('eoe', 'Elves-of-Evermeet.pdf', 'Elves of Evermeet', 'EoE', LORE, '2e'),
 ]
 
 SMALL = {'a', 'an', 'and', 'as', 'at', 'but', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'or', 'the', 'to', 'with', 'vs', 'via'}
@@ -220,6 +239,35 @@ def merge_tag_headings(stream):
                 break
             if x['t'] != 'p' or len(x['text']) > 160:
                 break
+
+
+def fix_drop_caps(stream, vocab):
+    """Opening letters set as drop caps (TSR's 2nd-edition books): split off (“T aken in its
+    entirety”) they are joined back; missing (drawn as artwork: “qualor and splendor…” after a
+    heading) the letter is restored when exactly one letter makes a known word, the book's own
+    most frequent one among several (“ith” → With)."""
+    counts = collections.Counter(w.lower() for e in stream if e['t'] == 'p' for w in re.findall(r"[A-Za-z]+", e['text']))
+    fixed = 0
+    for i, e in enumerate(stream):
+        if e['t'] != 'p' or not e['text']:
+            continue
+        m = re.match(r'([B-HJ-Z]) ([a-z]{2,})', e['text'])
+        if m and (m.group(1) + m.group(2)).lower() in vocab:
+            e['text'] = m.group(1) + e['text'][2:]
+            e['html'] = re.sub(r'^((?:<[bi]>)*)([B-HJ-Z])((?:</[bi]>)*) ', r'\1\2\3', e['html'], count=1)
+            fixed += 1
+            continue
+        prev = next((x for x in reversed(stream[:i]) if x['t'] != 'p' or x['text']), None)
+        m = re.match(r'([a-z]+)\b', e['text'])
+        if not m or prev is None or prev['t'] != 'h' or m.group(1) in vocab:
+            continue
+        cands = [c for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' if (c + m.group(1)).lower() in vocab]
+        if cands:
+            c = max(cands, key=lambda c: counts[(c + m.group(1)).lower()])
+            e['text'] = c + e['text']
+            e['html'] = re.sub(r'^((?:<[bi]>)*)', lambda h: h.group(1) + c, e['html'], count=1)
+            fixed += 1
+    return fixed
 
 
 def process_book(book_id, stream):
@@ -475,19 +523,35 @@ def mark_prestige_classes(stream, entries):
 RUNIN_DEF = re.compile(r'^<p><b>([A-Z][^<:]{1,48}?):?</b>:?\s')
 
 
+def _embed_tools():
+    sys.path.insert(0, os.path.join(ROOT, 'scripts', 'lib'))
+    try:
+        import embed
+    except Exception as e:  # noqa: BLE001
+        print(f'  ! meaning index skipped ({e})')
+        return None
+    if not os.path.exists(os.path.join(ROOT, 'public', 'models', 'Xenova', 'bge-small-en-v1.5', 'onnx', 'model_quantized.onnx')):
+        print('  ! meaning index skipped: run node scripts/fetch-models.mjs first')
+        return None
+    return embed
+
+
 def add_ask_index(db, results):
     """Ask-box meaning index: each spell/feat/item/monster… is one passage (title + opening
     text); long rules sections are split into ~700-character passages. Stored in the books
     database, so it is encrypted along with the text."""
-    sys.path.insert(0, os.path.join(ROOT, 'scripts', 'lib'))
-    try:
-        from embed import embed_cached, write_vector_tables, html_text, chunk_blocks
-    except Exception as e:  # noqa: BLE001
-        print(f'  ! meaning index skipped ({e})')
+    embed = _embed_tools()
+    if not embed:
         return
-    if not os.path.exists(os.path.join(ROOT, 'public', 'models', 'Xenova', 'bge-small-en-v1.5', 'onnx', 'model_quantized.onnx')):
-        print('  ! meaning index skipped: run node scripts/fetch-models.mjs first')
-        return
+    refs, texts = ask_passages(db, results, embed)
+    print(f'  meaning index: {len(texts)} passages…', flush=True)
+    vecs = embed.embed_cached(texts)
+    embed.write_vector_tables(db, refs, vecs)
+    print(f'  meaning index: {len(refs)} passages, {vecs.nbytes / 1e6:.1f} MB')
+
+
+def ask_passages(db, results, embed):
+    html_text, chunk_blocks = embed.html_text, embed.chunk_blocks
     ids = {(r[0], r[1]): r[2] for r in db.execute('SELECT book, start, id FROM entries')}
     refs, texts = [], []
     # a run-in name that recurs across the books is a label ("Deities:", "Granted Power:",
@@ -546,10 +610,59 @@ def add_ask_index(db, results):
             for a, z, text in chunks:
                 refs.append((eid, lo + a, lo + z))
                 texts.append(f"{e['title']}. {text}"[:1200])
-    print(f'  meaning index: {len(texts)} passages…', flush=True)
-    vecs = embed_cached(texts)
-    write_vector_tables(db, refs, vecs)
-    print(f'  meaning index: {len(refs)} passages, {vecs.nbytes / 1e6:.1f} MB')
+    return refs, texts
+
+
+CHUNK = 200
+
+
+def insert_books(db, results, ord0, eid0):
+    eid = eid0
+    for ordn, (b, blocks, entries, pages) in enumerate(results, ord0):
+        db.execute('INSERT INTO books VALUES (?,?,?,?,?,?,?)', (b[0], b[2], b[3], b[4], b[5], pages, ordn))
+        for n in range(0, len(blocks), CHUNK):
+            db.execute('INSERT INTO chunks VALUES (?,?,?)', (b[0], n // CHUNK, zlib.compress(json.dumps(blocks[n:n + CHUNK]).encode(), 9)[2:-4]))
+        for e in entries:
+            eid += 1
+            db.execute('INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', (
+                eid, e['book'], e['anchor'], e['title'], e['kind'], e['level'], e['parent'], e['path'], e['page'],
+                e['start'], e['end'], e['summary'], json.dumps(e['meta']) if e['meta'] else None, e.get('outline', 0)))
+            db.execute('INSERT INTO fts (rowid, title, body) VALUES (?,?,?)', (eid, e['title'], e['text']))
+
+
+def append_db(base, results):
+    """Add `results` (books not yet in `base`) to a copy of an existing books database: the other
+    books' text, entries, search index and meaning index stay exactly as they were."""
+    import shutil
+    import numpy as np
+    os.makedirs(BUILD, exist_ok=True)
+    if os.path.abspath(base) != os.path.abspath(OUT_DB):
+        shutil.copyfile(base, OUT_DB)
+    db = sqlite3.connect(OUT_DB)
+    have = {r[0] for r in db.execute('SELECT id FROM books')}
+    clash = [b[0] for (b, *_rest) in results if b[0] in have]
+    if clash:
+        sys.exit(f'{", ".join(clash)} already in {base}: add to a pack without them (git history of public/data/books).')
+    ord0 = db.execute('SELECT coalesce(max(ord), -1) + 1 FROM books').fetchone()[0]
+    eid0 = db.execute('SELECT coalesce(max(id), 0) FROM entries').fetchone()[0]
+    insert_books(db, results, ord0, eid0)
+    db.execute("INSERT INTO fts(fts) VALUES('optimize')")
+    embed = _embed_tools()
+    if embed and db.execute("SELECT count(*) FROM sqlite_master WHERE name = 'ask_vectors'").fetchone()[0]:
+        refs, texts = ask_passages(db, results, embed)
+        print(f'  meaning index: {len(texts)} new passages…', flush=True)
+        vecs = embed.embed_cached(texts)
+        old = db.execute('SELECT ref, start, "end", name FROM ask_passages ORDER BY id').fetchall()
+        old_vecs = np.frombuffer(b''.join(r[0] for r in db.execute('SELECT data FROM ask_vectors ORDER BY n')), dtype=np.int8).reshape(-1, 384)
+        assert len(old) == len(old_vecs), (len(old), len(old_vecs))
+        embed.write_vector_tables(db, [tuple(r) for r in old] + [tuple(r) for r in refs], np.concatenate([old_vecs, vecs]))
+        print(f'  meaning index: {len(old)} + {len(refs)} passages')
+    version = time.strftime('%Y%m%dT%H%M', time.gmtime())
+    db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', ('version', version))
+    db.commit()
+    db.execute('VACUUM')
+    db.close()
+    return version
 
 
 def write_db(results):
@@ -567,18 +680,7 @@ def write_db(results):
                             outline INTEGER DEFAULT 0);
       CREATE VIRTUAL TABLE fts USING fts5(title, body, content='', tokenize='unicode61 remove_diacritics 2');
     """)
-    CHUNK = 200
-    eid = 0
-    for ordn, (b, blocks, entries, pages) in enumerate(results):
-        db.execute('INSERT INTO books VALUES (?,?,?,?,?,?,?)', (b[0], b[2], b[3], b[4], b[5], pages, ordn))
-        for n in range(0, len(blocks), CHUNK):
-            db.execute('INSERT INTO chunks VALUES (?,?,?)', (b[0], n // CHUNK, zlib.compress(json.dumps(blocks[n:n + CHUNK]).encode(), 9)[2:-4]))
-        for e in entries:
-            eid += 1
-            db.execute('INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', (
-                eid, e['book'], e['anchor'], e['title'], e['kind'], e['level'], e['parent'], e['path'], e['page'],
-                e['start'], e['end'], e['summary'], json.dumps(e['meta']) if e['meta'] else None, e.get('outline', 0)))
-            db.execute('INSERT INTO fts (rowid, title, body) VALUES (?,?,?)', (eid, e['title'], e['text']))
+    insert_books(db, results, 0, 0)
     db.executescript("""
       CREATE INDEX entries_book ON entries(book, start);
       CREATE INDEX entries_kind ON entries(kind, title);
@@ -605,6 +707,12 @@ def main():
     vocab_path = os.path.join(BUILD, 'vocab.txt')
     if not os.path.exists(vocab_path):
         words = collections.Counter()
+        if '--add-to' in sys.argv:  # the core PDFs aren't needed: read the same words from the base database
+            base = sqlite3.connect(sys.argv[sys.argv.index('--add-to') + 1])
+            for (data,) in base.execute('SELECT data FROM chunks'):
+                text = htmllib.unescape(re.sub(r'<[^>]+>', ' ', ' '.join(json.loads(zlib.decompress(data, -15)))))
+                for w in re.findall(r"[A-Za-zÀ-ÿ]+(?:['’][a-z]+)?", text):
+                    words[w.lower()] += 1
         for fname in ('Players-Handbook.pdf', 'DMG-Special-Edition.pdf', 'Monster-Manual.pdf', 'Forgotten-Realms-Campaign-Setting.pdf',
                       'Players-Guide-to-Faerun.pdf', 'Lost-Empires-of-Faerun.pdf', 'Magic-of-Faerun.pdf', 'Unapproachable-East.pdf'):
             path = os.path.join(books_dir, fname)
@@ -633,7 +741,11 @@ def main():
         os.makedirs(cache_dir, exist_ok=True)
         import hashlib
         words = os.path.join(books_dir, 'ocr', fname.replace('.pdf', '.words.json'))
+        set_text_fix(cp437_as_cp1252() if bid in CP437_TEXT else None)
+        set_heading_fonts(HEADING_FONTS.get(bid))
+        set_split_columns(bid in SPLIT_COLUMNS)
         key = hashlib.sha1(open(os.path.join(os.path.dirname(__file__), 'extract.py'), 'rb').read() + str(os.path.getmtime(pdf)).encode()
+                           + (b'cp437' if bid in CP437_TEXT else b'') + ','.join(HEADING_FONTS.get(bid, ())).encode() + (b'split' if bid in SPLIT_COLUMNS else b'')
                            + (str(os.path.getmtime(words)).encode() if os.path.exists(words) else b'')).hexdigest()[:12]
         cached = os.path.join(cache_dir, f'{bid}-{key}.json')
         if os.path.exists(cached):
@@ -652,13 +764,22 @@ def main():
                 if old.startswith(bid + '-'):
                     os.remove(os.path.join(cache_dir, old))
             json.dump([stream, info], open(cached, 'w'))
+        if b[4] == LORE:
+            from extract import VOCAB
+            print(f'  {bid}: {fix_drop_caps(stream, VOCAB)} drop caps fixed')
         blocks, entries = process_book(bid, stream)
+        if b[4] == LORE:
+            for e in entries:  # older-edition lore: sections only (see the docstring)
+                e['kind'], e['meta'] = 'rule', None
         kinds = collections.Counter(e['kind'] for e in entries)
         chars = sum(len(e['text']) for e in entries)
         report.append((bid, info['pages'], len(entries), chars, dict(kinds)))
         print(f"{bid:5} {info['pages']:4}p {len(entries):5} entries {chars/1e6:5.2f}M chars  {dict(kinds)}  ({time.time()-t:.0f}s)", flush=True)
         results.append((b, blocks, entries, info['pages']))
-    version = write_db(results)
+    if '--add-to' in sys.argv:
+        version = append_db(sys.argv[sys.argv.index('--add-to') + 1], results)
+    else:
+        version = write_db(results)
     size = os.path.getsize(OUT_DB)
     print(f'books.db {size/1e6:.1f} MB, version {version}')
     if '--no-pack' not in sys.argv:
@@ -666,7 +787,8 @@ def main():
         if not pw:
             print('BOOKS_PASSPHRASE not set: not packing (the database stays private in data-build/).')
             return
-        manifest_extra = json.dumps({'bookCount': len(results)})  # titles stay inside the encrypted database
+        n_books = sqlite3.connect(OUT_DB).execute('SELECT count(*) FROM books').fetchone()[0]
+        manifest_extra = json.dumps({'bookCount': n_books})  # titles stay inside the encrypted database
         subprocess.run(['node', '--input-type=module', '-e', f"""
 import {{ packDatabase }} from '{ROOT}/scripts/lib/pack.mjs';
 const m = packDatabase('{OUT_DB}', '{ROOT}/public/data/books', {{ name: 'books', version: '{version}', passphrase: process.env.BOOKS_PASSPHRASE, extra: {manifest_extra} }});

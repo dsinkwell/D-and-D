@@ -24,6 +24,9 @@ import { AddSpellToCharacter } from './CharacterViews';
 import { AddToList } from './ListViews';
 import { ReplacedBanner } from './HomebrewViews';
 import { ExplainCard } from './ExplainCard';
+import { findWikiTitle } from '../lib/wiki';
+import { LORE_SHELF } from '../lib/lore';
+import { wikiHref } from '../lib/router';
 
 const PASS_KEY = 'rc.books.pass.hint';
 
@@ -175,6 +178,8 @@ export function BookEntryView({ book, anchor }: { book: string; anchor: string }
   const [nav, setNav] = useState<{ prev: BookEntry | null; next: BookEntry | null }>({ prev: null, next: null });
   const [err, setErr] = useState<string | null>(null);
   const [also, setAlso] = useState<Source[]>([]);
+  // a Realms lore book's section → the wiki's article on the same subject (the book takes priority)
+  const [wikiTitle, setWikiTitle] = useState<string | null>(null);
 
   useEffect(() => {
     setAlso([]);
@@ -211,6 +216,17 @@ export function BookEntryView({ book, anchor }: { book: string; anchor: string }
       live = false;
     };
   }, [book, anchor]);
+
+  useEffect(() => {
+    setWikiTitle(null);
+    if (!entry || info?.shelf !== LORE_SHELF) return;
+    let live = true;
+    const t = entry.title.replace(/\s*\([^)]*\)\s*$/, '');
+    findWikiTitle([t, t.replace(/^The /, ''), t.replace(/,\s*The$/, '')]).then((w) => live && setWikiTitle(w));
+    return () => {
+      live = false;
+    };
+  }, [entry, info]);
 
   const body = useMemo(() => {
     if (!entry || html === null) return '';
@@ -261,6 +277,15 @@ export function BookEntryView({ book, anchor }: { book: string; anchor: string }
               {s.label}
             </a>
           ))}
+        </div>
+      )}
+      {wikiTitle && (
+        <div className="crosslinks">
+          <span className="muted small">Realms Wiki:</span>
+          <a className="pill small" href={wikiHref(wikiTitle)}>
+            {wikiTitle}
+          </a>
+          <span className="muted small">(later sources; where they differ, this book takes priority)</span>
         </div>
       )}
       <div

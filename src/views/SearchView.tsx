@@ -12,6 +12,7 @@ import { CatalogItem, searchRules } from '../lib/catalog';
 import { CatalogRow } from './CategoryView';
 import JumpTo from './JumpTo';
 import { askDownloaded, prepareAsk } from '../lib/ask/engine';
+import { loreBooks, searchLore, type LoreHit } from '../lib/lore';
 
 type Scope = 'all' | 'rules' | 'books' | 'wiki';
 const SCOPES: { id: Scope; label: string }[] = [
@@ -38,6 +39,8 @@ export default function SearchView({ route }: { route: Route }) {
   const [wiki, setWiki] = useState<WikiSearchHit[] | null>(null);
   const [wikiErr, setWikiErr] = useState<string | null>(null);
   const [wikiMode, setWikiMode] = useState<'offline' | 'live' | 'saved'>('live');
+  const [lore, setLore] = useState<LoreHit[] | null>(null);
+  const [loreIds, setLoreIds] = useState<Set<string>>(new Set());
 
   // Pick up queries that arrive via navigation (e.g. links to #/search?q=…).
   const routeQ = route.query.get('q') || '';
@@ -63,6 +66,7 @@ export default function SearchView({ route }: { route: Route }) {
   useEffect(() => {
     listBooks().then((b) => setHaveBooks(b.length > 0));
     booksReady().then(setHaveRulebooks).catch(() => {});
+    loreBooks().then((b) => setLoreIds(new Set(b.map((x) => x.id))));
     if (!initialQ && window.matchMedia('(min-width: 900px)').matches) inputRef.current?.focus();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -75,11 +79,14 @@ export default function SearchView({ route }: { route: Route }) {
       return;
     }
     searchRules(query, 80).then((r) => live && setRules(r)).catch(() => live && setRules([]));
+    // the Realms lore books get their own group, above the wiki (they take priority over it)
+    if (loreIds.size) searchLore(query, 40).then((r) => live && setLore(r));
+    else setLore(null);
     if (haveBooks) searchBooks(query, { limit: 60 }).then((r) => live && setBooks(r));
     return () => {
       live = false;
     };
-  }, [dq, haveBooks, haveRulebooks]);
+  }, [dq, haveBooks, haveRulebooks, loreIds]);
 
   useEffect(() => {
     const query = wq.trim();
@@ -121,6 +128,9 @@ export default function SearchView({ route }: { route: Route }) {
   }, []);
   const query = dq.trim();
   const limit = (n: number) => (scope === 'all' ? n : 500);
+  const bookOf = (href: string) => href.match(/^#\/book\/([^/]+)\//)?.[1] || '';
+  // lore sections are listed with the Realms results below, not among the rules
+  const ruleRows = loreIds.size && scope !== 'rules' ? rules?.filter((r) => !(r.kind === 'rule' && loreIds.has(bookOf(r.sources[0]?.href || '')))) : rules;
 
   return (
     <div className="page search-page">
@@ -224,18 +234,46 @@ export default function SearchView({ route }: { route: Route }) {
           <h2 className="section-title">
             Rules <span className="muted">· {haveRulebooks ? 'your books and the 3.5 SRD' : '3.5 SRD'}</span>
           </h2>
-          {rules === null && <p className="muted">Searching…</p>}
-          {rules && rules.length === 0 && <p className="muted">No rules found for “{query}”.</p>}
+          {ruleRows === null && <p className="muted">Searching…</p>}
+          {ruleRows && ruleRows.length === 0 && <p className="muted">No rules found for “{query}”.</p>}
           <ul className="list">
-            {rules?.slice(0, limit(12)).map((r) => (
+            {ruleRows?.slice(0, limit(12)).map((r) => (
               <li key={r.key}>
                 <CatalogRow item={r} badge={r.kind === 'rule' ? 'Rules' : CATEGORY_LABEL[r.kind]} />
               </li>
             ))}
           </ul>
-          {scope === 'all' && rules && rules.length > 12 && (
+          {scope === 'all' && ruleRows && ruleRows.length > 12 && (
             <button className="more" onClick={() => setScope('rules')}>
-              All {rules.length >= 80 ? '80+' : rules.length} rules results →
+              All {ruleRows.length >= 80 ? '80+' : ruleRows.length} rules results →
+            </button>
+          )}
+        </section>
+      )}
+
+      {query && (scope === 'all' || scope === 'wiki') && lore && lore.length > 0 && (
+        <section className="results">
+          <h2 className="section-title">
+            Your Realms books <span className="muted">· ahead of the wiki</span>
+          </h2>
+          <ul className="list">
+            {lore.slice(0, limit(6)).map((h) => (
+              <li key={h.entry.id}>
+                <a className="row" href={h.href}>
+                  <span className="cat cat-book">{h.book.short}</span>
+                  <div className="row-main">
+                    <div className="row-title">{h.entry.title}</div>
+                    <div className="row-sub">
+                      {[h.entry.parent, `${h.book.title} p. ${h.entry.page}`].filter(Boolean).join(' · ')}
+                    </div>
+                  </div>
+                </a>
+              </li>
+            ))}
+          </ul>
+          {scope === 'all' && lore.length > 6 && (
+            <button className="more" onClick={() => setScope('wiki')}>
+              More from your Realms books →
             </button>
           )}
         </section>

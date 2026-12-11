@@ -32,6 +32,49 @@ def esc(s):
 
 # ---------------------------------------------------------------------------- page reading
 
+def cp437_as_cp1252(keep='û'):
+    """Translation table for PDFs whose text layer holds Windows-1252 bytes read as DOS code page
+    437 (TSR's 1990s PDFs: “OneÆs” for “One’s”, ô/ö for “ ”, ù for —, Θ for é, √ for û). One
+    character for one, so positions stay valid. `keep`: characters the book also uses correctly."""
+    t = {}
+    for b in range(0x80, 0x100):
+        c437 = bytes([b]).decode('cp437')
+        try:
+            c1252 = bytes([b]).decode('cp1252')
+        except UnicodeDecodeError:
+            continue
+        if c437 not in keep and c437 != c1252:
+            t[ord(c437)] = c1252
+    return t
+
+
+TEXT_FIX = None  # a str.translate table applied to every span (set_text_fix), or None
+SPLIT_COLUMNS = False  # per-book: text blocks hold both columns' lines, alternating (set_split_columns)
+
+
+def set_split_columns(on):
+    """Some PDFs (TSR's 1990s ones) store a text block with lines of both columns taking turns
+    (left, right, left…): ordering whole blocks then interleaves the columns line by line."""
+    global SPLIT_COLUMNS
+    SPLIT_COLUMNS = bool(on)
+
+
+def split_mixed_columns(lines, W):
+    """A block whose lines all sit wholly in the left or the right half of the page, with both
+    halves present, becomes one block per half."""
+    mid, slack = W / 2, W * 0.03
+    left = [l for l in lines if l['bbox'][2] <= mid + slack]
+    right = [l for l in lines if l['bbox'][0] >= mid - slack and l['bbox'][2] > mid + slack]
+    if left and right and len(left) + len(right) == len(lines):
+        return [left, right]
+    return [lines]
+
+
+def set_text_fix(table):
+    global TEXT_FIX
+    TEXT_FIX = table
+
+
 def page_lines_pdf(page):
     """Lines with spans, in two-column reading order."""
     W, H = page.rect.width, page.rect.height
@@ -46,6 +89,12 @@ def page_lines_pdf(page):
             if abs(dy) > 0.2 or dx < 0.8:
                 continue  # rotated side tabs ("CHAPTER 3: CLASSES") and other vertical text
             respace_line(l)
+            if TEXT_FIX:
+                for sp in l['spans']:
+                    if 'text' in sp:
+                        sp['text'] = sp['text'].translate(TEXT_FIX)
+                    for ch in sp.get('chars') or ():
+                        ch['c'] = ch['c'].translate(TEXT_FIX)
             spans = []
             pending_space = False
             for sp in l['spans']:
@@ -62,7 +111,9 @@ def page_lines_pdf(page):
             if WATERMARK.search(text):
                 continue
             lines.append({'spans': spans, 'bbox': l['bbox'], 'text': text})
-        if lines:
+        for lines in (split_mixed_columns(lines, W) if SPLIT_COLUMNS and lines else [lines]):
+            if not lines:
+                continue
             x0 = min(l['bbox'][0] for l in lines); x1 = max(l['bbox'][2] for l in lines)
             y0 = min(l['bbox'][1] for l in lines); y1 = max(l['bbox'][3] for l in lines)
             blocks.append({'lines': lines, 'bbox': (x0, y0, x1, y1)})
@@ -487,6 +538,16 @@ def line_style(line):
     return (font, size)
 
 
+HEADING_FONTS = set()  # per-book: fonts used only for headings, whatever their size (set_heading_fonts)
+
+
+def set_heading_fonts(fonts):
+    """Some PDFs set their headings in an embedded font with a generic name (Elves of Evermeet:
+    “MSTT31c44a”) at body size, so neither the size nor the name marks them: name them here."""
+    HEADING_FONTS.clear()
+    HEADING_FONTS.update(fonts or ())
+
+
 def learn_styles(pages):
     """Return body size and a mapping heading-style -> level."""
     chars = collections.Counter()
@@ -507,7 +568,7 @@ def learn_styles(pages):
                 continue
             font, size = st
             bigger = size >= body_size * 1.18
-            display = bool(DISPLAY_FONT.search(font)) and size >= body_size * 0.95
+            display = (bool(DISPLAY_FONT.search(font)) or font in HEADING_FONTS) and size >= body_size * 0.95
             if bigger or display:
                 cand[st] += 1
     # Rare styles (decoration, drop caps) are ignored; very common ones aren't headings.

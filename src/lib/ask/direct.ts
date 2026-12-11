@@ -9,12 +9,15 @@ import { offlineArticle, offlineTitleExists } from '../wikiOffline';
 import { wikiHref } from '../router';
 import { textOf } from './highlight';
 import { tableIndex, tableLookup } from '../tables';
+import { loreAnswer } from '../lore';
 
 export interface Direct {
   html: string; // the answer as a sentence, value in <b>
   title: string;
   href: string;
   source: string; // "PHB p. 232", "SRD", "Forgotten Realms Wiki"
+  // when the group's Realms lore books answer, the wiki's differing answer is kept here, shown second
+  alt?: { html: string; title: string; href: string; source: string };
 }
 
 export interface ListAnswer {
@@ -321,6 +324,19 @@ async function wikiAnswer(p: Parsed, attr: Attr | null): Promise<Direct | null> 
   return v ? { html: attr.phrase(esc(titleCase(title)), v), title, href: wikiHref(title), source: WIKI_SRC } : null;
 }
 
+/**
+ * People and places: the lore books (Calimport, Elves of Evermeet) answer first when they cover the
+ * subject — the group's rule is that the books win over the wiki — with the wiki's answer kept
+ * as a second opinion; otherwise the wiki's info box or summary.
+ */
+async function realmsAnswer(p: Parsed, attr: Attr | null, q: string): Promise<Direct | null> {
+  if (attr && !attr.wiki) return null; // a rules attribute ("range of fireball")
+  const wiki = await wikiAnswer(p, attr).catch(() => null);
+  const lore = await loreAnswer([wiki?.title || '', p.entity].filter(Boolean), p.attr, q).catch(() => null);
+  if (!lore) return wiki;
+  return { ...lore, alt: wiki ? { html: wiki.html, title: wiki.title, href: wiki.href, source: wiki.source } : undefined };
+}
+
 /** "Who is the god of thieves?" → deities whose portfolio mentions it (Realms deities first). */
 async function deityOf(q: string): Promise<Direct | null> {
   const m = q.toLowerCase().trim().match(/^(?:(?:who|which|what) (?:is|are|was) )?(?:the )?(?:god|goddess|deity|deities|gods|power|patron)(?: \w+)? of (?:the )?(.+?)[?.!]*$/);
@@ -348,7 +364,8 @@ export async function directAnswer(q: string): Promise<Direct | null> {
   const attr = p.attr ? ATTRS[p.attr] : null;
   // People and places are best described by the wiki; rules things by the books.
   const wikiFirst = /^\s*(who|where)\b/i.test(q);
-  const order = wikiFirst ? [wikiAnswer, rulesAnswer] : [rulesAnswer, wikiAnswer];
+  const realms = (p: Parsed, attr: Attr | null) => realmsAnswer(p, attr, q);
+  const order = wikiFirst ? [realms, rulesAnswer] : [rulesAnswer, realms];
   for (const f of order) {
     const a = await f(p, attr).catch(() => null);
     if (a) return a;

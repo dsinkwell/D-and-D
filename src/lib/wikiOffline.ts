@@ -49,6 +49,13 @@ export async function offlineTitleExists(titles: string[]): Promise<string | nul
   return null;
 }
 
+/** Other names of an article: redirects to it (whole-article ones, not to a section), shortest first. */
+export async function redirectsTo(title: string, limit = 20): Promise<string[]> {
+  if (!(await offlineWikiReady())) return [];
+  const rows = await query<{ src: string }>('wiki', "SELECT src FROM redirects WHERE dst = ? AND (frag IS NULL OR frag = '') ORDER BY length(src) LIMIT ?", [norm(title), limit]).catch(() => []);
+  return rows.map((r) => r.src);
+}
+
 export interface OfflineHit {
   title: string;
   snippet: string;

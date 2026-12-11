@@ -4,6 +4,7 @@ import { isInstalled, query } from '../db';
 import { getEntry, loadDoc, loadEntries, entryHref, CATEGORY_LABEL, type Category } from '../srd';
 import { catalog, catalogGeneration, searchRules } from '../catalog';
 import { offlineSearch } from '../wikiOffline';
+import { loreBooks, searchLore } from '../lore';
 import { wikiHref } from '../router';
 import { keywords, textOf } from './highlight';
 import { allHomebrew, getHomebrew, homebrewHref, homebrewHtml, houseRulesOn } from '../homebrew';
@@ -21,6 +22,7 @@ export interface Passage {
   html: string; // passage HTML (may be long)
   score: number; // fused rank score (meaning + keyword)
   sim?: number; // meaning similarity to the question (cosine), when found by meaning search
+  lore?: boolean; // from a Realms lore book (Calimport, Elves of Evermeet): ranked ahead of the wiki (lore.ts)
 }
 
 const base = import.meta.env.BASE_URL;
@@ -214,7 +216,22 @@ async function bookPassage(i: number, score: number): Promise<Passage | null> {
     href: bookEntryHref(e),
     html: blocks.join('\n'),
     score,
+    lore: await isLoreBook(e.book),
   };
+}
+
+const isLoreBook = async (book: string) => (await loreBooks()).some((b) => b.id === book);
+
+/**
+ * The group's rule: the Realms lore books win over the wiki. A lore passage moves ahead of a
+ * wiki passage unless the wiki one scored more than twice as high (an unrelated book section
+ * shouldn't push out the article the question is about); other passages keep their places.
+ */
+function preferLore(ps: Passage[]) {
+  const at = ps.flatMap((p, i) => (p.lore || p.source === 'wiki' ? [i] : []));
+  const eff = (p: Passage) => (p.lore ? p.score * 2 : p.score);
+  const sorted = at.map((i) => ps[i]).sort((a, z) => eff(z) - eff(a));
+  at.forEach((i, k) => (ps[i] = sorted[k]));
 }
 
 async function wikiPassage(i: number, score: number): Promise<Passage | null> {
@@ -259,10 +276,11 @@ export async function ask(q: string, limit = 8): Promise<AskResult> {
   const meaning = await askDownloaded();
   if (meaning) await prepareAsk();
   const none = { hits: [] as { source: AskSource; i: number; score: number }[], ms: { embed: 0, search: 0 } };
-  const [sem, kw, wk] = await Promise.all([
+  const [sem, kw, wk, lk] = await Promise.all([
     meaning ? call<typeof none>({ op: 'search', q, k: 40 }) : none,
     searchRules(keywords(q) || q, 30).catch(() => []),
     offlineSearch(keywords(q) || q, 12).catch(() => []),
+    searchLore(keywords(q) || q, 8).catch(() => []),
   ]);
   const fused = new Map<string, { score: number; make: () => Promise<Passage | null> }>();
   const add = (key: string, rank: number, make: () => Promise<Passage | null>, weight = 1) => {
@@ -298,6 +316,8 @@ export async function ask(q: string, limit = 8): Promise<AskResult> {
     const major = i === 0 && covers >= Math.max(1, content.length / 2);
     add(key, 0, () => passageAt(n.href, key), major ? 6 : 0.6);
   });
+  // the lore books' own keyword hits (the rules search above ranks them among 30 rules results)
+  lk.forEach((h, rank) => add(`bkh:${h.href}`, rank, () => passageAt(h.href, `bkh:${h.href}`)));
   wk.forEach((h: any, rank) => {
     add(`wikit:${h.title}`, rank, async () => {
       const rows = await query<any>('wiki', 'SELECT id FROM articles WHERE title = ?', [h.title]);
@@ -318,6 +338,7 @@ export async function ask(q: string, limit = 8): Promise<AskResult> {
     out.push(p);
     if (out.length >= limit) break;
   }
+  preferLore(out);
   return { passages: out, ms: { ...sem.ms, total: Math.round(performance.now() - t0) }, meaning };
 }
 
@@ -344,7 +365,7 @@ export async function passageAt(href: string, key: string): Promise<Passage | nu
   const html = blocks.join('\n');
   const twin = await srdTwinIfMisaligned(e.title, e.kind, html);
   if (twin) return { ...twin, key };
-  return { key, source: 'books', title: qualifiedTitle(e.title, e.parent), kind: e.kind, label: `${bookShort.get(e.book) || e.book} p. ${e.page}`, href, html, score: 0 };
+  return { key, source: 'books', title: qualifiedTitle(e.title, e.parent), kind: e.kind, label: `${bookShort.get(e.book) || e.book} p. ${e.page}`, href, html, score: 0, lore: await isLoreBook(e.book) };
 }
 
 /**

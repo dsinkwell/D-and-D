@@ -3301,3 +3301,96 @@ textarea:focus-visible {
   font-size: 16px;
   color: var(--text);
 }
+
+/* ---- Realms lore books ahead of the wiki (src/lib/lore.ts) */
+.lore-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--gold);
+  border-radius: 12px;
+  padding: 12px 16px 0;
+  margin: 8px 0 16px;
+  box-shadow: var(--shadow);
+}
+.lore-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+}
+.lore-kicker {
+  font-family: var(--sans);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.lore-title {
+  font-family: var(--serif);
+  font-size: var(--fs-card-small);
+  margin: 6px 0 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  align-items: baseline;
+}
+.lore-title a {
+  color: inherit;
+  text-decoration: none;
+}
+.lore-src {
+  font-family: var(--sans);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  color: var(--muted);
+}
+.lore-text {
+  max-height: 22em;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 80%, transparent);
+  mask-image: linear-gradient(to bottom, #000 80%, transparent);
+}
+.lore-more {
+  display: inline-block;
+  font-family: var(--sans);
+  font-size: var(--fs-ui);
+  margin: 4px 0 10px;
+}
+.lore-also {
+  margin: 0 0 10px;
+}
+.lore-divider {
+  margin: 0 -16px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+  font-family: var(--sans);
+  font-size: var(--fs-small);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.lore-note {
+  margin: -4px 0 8px;
+}
+.ask-direct-alt {
+  border-left-color: var(--border);
+  box-shadow: none;
+  margin-top: -6px;
+}
+.ask-direct-alt p {
+  font-size: var(--fs-ui);
+}
+.ask-direct-alt b {
+  color: inherit;
+}
+.ask-alt-label {
+  display: block;
+  font-family: var(--sans);
+  font-size: var(--fs-small);
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.ask-meta .lore-flag {
+  color: var(--gold);
+}

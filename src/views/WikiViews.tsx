@@ -7,6 +7,9 @@ import { useDbStatus } from '../lib/db';
 import { CATEGORY_LABEL, Entry, entryHref, loadEntries } from '../lib/srd';
 import { OfflineDataCard, versionDate } from '../OfflineData';
 import { ExplainCard } from './ExplainCard';
+import { loreBooks, loreExcerpt, loreFor, type LoreHit } from '../lib/lore';
+import { redirectsTo } from '../lib/wikiOffline';
+import type { BookInfo } from '../lib/books';
 import {
   Article,
   CategoryMember,
@@ -39,6 +42,10 @@ export function WikiHome() {
   const recent = getHistory()
     .filter((h) => h.source === 'wiki')
     .slice(0, 8);
+  const [lore, setLore] = useState<BookInfo[]>([]);
+  useEffect(() => {
+    loreBooks().then(setLore);
+  }, [dbs?.installed.books]);
 
   return (
     <div className="page">
@@ -55,6 +62,20 @@ export function WikiHome() {
         <Icon name="search" />
         <input type="search" enterKeyHint="search" placeholder="Search the Forgotten Realms Wiki…" value={q} onChange={(e) => setQ(e.target.value)} />
       </form>
+
+      {lore.length > 0 && (
+        <section>
+          <h2 className="section-title">Your Realms books</h2>
+          <p className="muted small lore-note">Where these books and the wiki differ, the app goes by the books: their text comes first on wiki pages, in search and in Ask.</p>
+          <div className="pill-list">
+            {lore.map((b) => (
+              <a key={b.id} className="pill" href={`#/book/${b.id}`}>
+                {b.title}
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section>
         <h2 className="section-title">Realms tools</h2>
@@ -284,6 +305,7 @@ function WikiArticle({ title }: { title: string }) {
       />
       {err && <Notice kind="warn">{err.message}</Notice>}
       <AddToList item={{ key: `wiki:${article.title}`, title: textOfTitle(article.displayTitle), href: wikiHref(article.title), subtitle: 'Realms Wiki' }} />
+      <LoreCard key={`lore:${article.title}`} title={article.title} />
       <ExplainCard key={article.title} title={textOfTitle(article.displayTitle)} label="Forgotten Realms Wiki" html={article.html} />
       {rules.length > 0 && (
         <div className="crosslinks">
@@ -321,6 +343,61 @@ function WikiArticle({ title }: { title: string }) {
         .
       </footer>
     </article>
+  );
+}
+
+/**
+ * "From your books": the group's Realms lore books (Calimport, Elves of Evermeet…) on the
+ * article's subject, shown above the wiki's text: where they differ, the books win.
+ */
+function LoreCard({ title }: { title: string }) {
+  const [hits, setHits] = useState<LoreHit[]>([]);
+  const [lead, setLead] = useState<{ html: string; more: boolean } | null>(null);
+  const dbs = useDbStatus();
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      if (!(await loreBooks()).length) return;
+      const names = [title, ...(await redirectsTo(title).catch(() => []))];
+      const found = await loreFor(names, 5);
+      if (!live) return;
+      setHits(found);
+      setLead(found[0] ? await loreExcerpt(found[0], 6) : null);
+    })().catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [title, dbs?.installed.books]);
+  if (!hits.length) return null;
+  const [top, ...rest] = hits;
+  return (
+    <section className="lore-card" aria-label="From your books">
+      <div className="lore-head">
+        <span className="lore-kicker">From your books</span>
+        <span className="muted small">takes priority over the wiki below</span>
+      </div>
+      <h2 className="lore-title">
+        <a href={top.href}>{top.entry.title}</a>
+        <span className="lore-src">
+          {top.book.title} · p. {top.entry.page}
+        </span>
+      </h2>
+      {lead && <div className="content book lore-text" dangerouslySetInnerHTML={{ __html: lead.html }} />}
+      <a className="lore-more" href={top.href}>
+        {lead?.more ? 'Continue reading in the book →' : 'Open in the book →'}
+      </a>
+      {rest.length > 0 && (
+        <div className="crosslinks lore-also">
+          <span className="muted small">Also in your books:</span>
+          {rest.map((h) => (
+            <a key={h.entry.id} className="pill small" href={h.href}>
+              {h.entry.title} <span className="muted">· {h.label}</span>
+            </a>
+          ))}
+        </div>
+      )}
+      <div className="lore-divider">Forgotten Realms Wiki</div>
+    </section>
   );
 }
 
